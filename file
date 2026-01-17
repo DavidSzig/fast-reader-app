@@ -1,0 +1,236 @@
+<input type="file" id="file" accept=".txt" />
+<textarea id="text" rows=4 placeholder="Paste TEXT HERE" style="width:420px"></textarea>
+<button id="fetchBtn" style="display:none">Fetch URL</button><br>
+
+<!-- NAVIGATION CONTROLS -->
+<button id="toggle">▶ START</button>
+<button id="rerewind" title="Rewind 100">⏪⏪</button>
+<button id="rewind" title="Rewind 20">⏪</button>
+<button id="rewind1" title="Rewind 1">-1</button>
+<button id="fastfwd1" title="Fast forward 1">+1</button>
+<button id="fastfwd" title="Fast forward 20">⏩</button>
+<button id="fastfastfwd" title="Fast forward 100">⏩⏩</button>
+
+<input id="speed" type="range" min="100" max="1200" value="400" style="width:200px">
+<span id="wpm">400</span> WPM
+
+<input id="jumpInput" type="number" min="1" placeholder="Word #" style="width:90px">
+<button id="jumpBtn">GO</button>
+
+<!-- PROGRESS BAR -->
+<div id="progressContainer" style="margin:10px 0;">
+  <div id="progressBar" style="width:100%; height:8px; background:#ddd; border-radius:4px; overflow:hidden;">
+    <div id="progressFill" style="width:0%; height:100%; background:linear-gradient(90deg, #4CAF50, #ff6b35); transition:width 0.3s;"></div>
+  </div>
+  <div style="display:flex; justify-content:space-between; font-size:14px; margin-top:4px;">
+    <span id="progressText">0.00%</span>
+    <span id="wordCounter">1 / 0</span>
+  </div>
+</div>
+
+<div id="result"
+     style="font-size:48px; font-family:monospace; padding:20px; border:1px solid #ccc; height:120px; position:relative; overflow:hidden;">
+</div>
+
+<div id="wordCounterDiv" style="text-align:center; margin-top:10px; font-family:monospace; font-size:18px; color:#666;">
+  <span id="counter">1</span> / <span id="total">0</span>
+</div>
+
+<div id="scrubControls" style="margin:10px 0;">
+  <span>Scrub speed:</span>
+  <button class="scrubBtn" data-sens="0.000001">Ultra Slow</button>
+  <button class="scrubBtn" data-sens="0.000005">Slow</button>
+  <button class="scrubBtn" data-sens="0.00002">Normal</button>
+</div>
+
+<script>
+let words = [];
+let currentWordIndex = 0;
+let intervalId = null;
+let isRunning = false;
+let SCRUB_SENSITIVITY = 0.000001;
+
+// --- FILE LOADING ---
+document.getElementById('file').onchange = e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    let text = e.target.result.replace(/[\r\n\s]+/g, ' ').trim();
+    document.getElementById('text').value = text.slice(0, 50000);
+  };
+  reader.readAsText(file);
+};
+
+// --- WPM SPEED ---
+document.getElementById('speed').oninput = function() {
+  document.getElementById('wpm').textContent = this.value;
+  if (isRunning) {
+    clearInterval(intervalId);
+    intervalId = setInterval(showNextWord, 60000 / this.value);
+  }
+};
+
+// --- NAVIGATION ---
+const SKIP = {one:1, twenty:20, hundred:100};
+document.getElementById('rewind1').onclick = () => jumpToWord(currentWordIndex - SKIP.one);
+document.getElementById('fastfwd1').onclick = () => jumpToWord(currentWordIndex + SKIP.one);
+document.getElementById('rewind').onclick = () => jumpToWord(currentWordIndex - SKIP.twenty);
+document.getElementById('fastfwd').onclick = () => jumpToWord(currentWordIndex + SKIP.twenty);
+document.getElementById('rerewind').onclick = () => jumpToWord(currentWordIndex - SKIP.hundred);
+document.getElementById('fastfastfwd').onclick = () => jumpToWord(currentWordIndex + SKIP.hundred);
+
+// --- START/STOP ---
+document.getElementById('toggle').onclick = function() {
+  const text = document.getElementById('text').value || 'hello world javascript';
+  words = text.split(' ').filter(w => w.length>0 && w.length<50);
+  if (!words.length) return alert('Upload .txt or paste text!');
+
+  isRunning = !isRunning;
+  this.textContent = isRunning ? '⏸ STOP' : '▶ START';
+  this.style.background = isRunning ? '#ff4444' : '#4CAF50';
+
+  if (isRunning) {
+    intervalId = setInterval(showNextWord, 60000 / document.getElementById('speed').value);
+    showNextWord();
+  } else {
+    clearInterval(intervalId);
+  }
+};
+
+// --- SHOW WORD ---
+function showCurrentWord() {
+  if (!words.length) return;
+  const word = words[currentWordIndex];
+  const hlPos = Math.floor(word.length*0.37);
+  const before = word.slice(0, hlPos);
+  const highlight = word[hlPos];
+  const after = word.slice(hlPos+1);
+
+  const result = document.getElementById('result');
+  result.innerHTML = `
+    <span id="word" style="position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); white-space:nowrap;">
+      <span style="position:relative; left:0.42em;">${before}</span>
+      <span id="hl" style="color:#ff6b35; font-weight:bold; font-size:47px; text-shadow:0 0 15px orange;">${highlight}</span>
+      <span style="position:relative; left:-0.42em;">${after}</span>
+    </span>
+  `;
+  document.getElementById('counter').textContent = currentWordIndex+1;
+  document.getElementById('total').textContent = words.length;
+
+  // Center highlight
+  requestAnimationFrame(()=>{
+    const wordEl = document.getElementById('word');
+    const hlEl = document.getElementById('hl');
+    const r = result.getBoundingClientRect();
+    const hl = hlEl.getBoundingClientRect();
+    const delta = (r.left + r.width/2) - (hl.left + hl.width/2);
+    wordEl.style.transform = `translate(-50%, -50%) translateX(${delta}px)`;
+  });
+
+  updateProgress();
+}
+
+function showNextWord() {
+  currentWordIndex = (currentWordIndex+1) % words.length;
+  showCurrentWord();
+}
+
+// --- JUMP TO WORD / PROGRESS ---
+function jumpToWord(idx) {
+  currentWordIndex = Math.max(0, Math.min(idx, words.length-1));
+  showCurrentWord();
+}
+
+function jumpToProgress(progress) {
+  jumpToWord(Math.floor(progress*words.length));
+}
+
+// Jump input
+document.getElementById('jumpBtn').onclick = () => {
+  const val = parseInt(document.getElementById('jumpInput').value,10);
+  if (!isNaN(val)) jumpToWord(val-1);
+};
+document.getElementById('jumpInput').addEventListener('keydown', e => {
+  if (e.key==='Enter') document.getElementById('jumpBtn').click();
+});
+
+// --- PROGRESS BAR ---
+function updateProgress() {
+  if (!words.length) return;
+  const pct = currentWordIndex/(words.length-1)*100;
+  const fill = document.getElementById('progressFill');
+  fill.style.transition = 'none';
+  fill.style.width = pct+'%';
+  document.getElementById('progressText').textContent = pct.toFixed(4)+'%';
+  document.getElementById('wordCounter').textContent = `${currentWordIndex+1} / ${words.length}`;
+}
+
+// --- SCRUB & CLICK HANDLING ---
+const bar = document.getElementById('progressContainer');
+let isScrubbing=false, dragOccurred=false, startX=0;
+const DRAG_THRESHOLD = 3;
+
+// Mouse down starts scrubbing
+bar.addEventListener('mousedown', e => {
+  isScrubbing=true;
+  dragOccurred=false;
+  startX=e.clientX;
+  bar.style.cursor='ew-resize';
+  e.preventDefault();
+});
+
+// Mouse move scrubs
+document.addEventListener('mousemove', e => {
+  if(!isScrubbing) return;
+  const dx = e.clientX - startX;
+  if(Math.abs(dx)>DRAG_THRESHOLD) dragOccurred=true;
+  startX = e.clientX;
+
+  if(!words.length) return;
+  const curProg = currentWordIndex/(words.length-1);
+  const newProg = Math.min(1, Math.max(0, curProg + dx*SCRUB_SENSITIVITY));
+  jumpToProgress(newProg);
+});
+
+// Mouse up ends scrubbing
+document.addEventListener('mouseup', () => {
+  if(isScrubbing){
+    isScrubbing=false;
+    bar.style.cursor='default';
+  }
+});
+
+// Click-to-jump (only if not a drag)
+bar.addEventListener('click', e => {
+  if(dragOccurred){ dragOccurred=false; return; }
+  const rect=bar.getBoundingClientRect();
+  const clickPos=(e.clientX - rect.left)/rect.width;
+  jumpToProgress(clickPos);
+});
+
+// --- SCRUB SENSITIVITY BUTTONS ---
+document.querySelectorAll('.scrubBtn').forEach(btn=>{
+  btn.onclick=()=>{
+    SCRUB_SENSITIVITY=parseFloat(btn.dataset.sens);
+    document.querySelectorAll('.scrubBtn').forEach(b=>b.style.background='');
+    btn.style.background='#4CAF50';
+    console.log('Scrub sensitivity:', SCRUB_SENSITIVITY);
+  };
+});
+
+// --- DOUBLE-CLICK PRECISION SCRUB ---
+let precision=false;
+bar.addEventListener('dblclick', e => {
+  precision=true;
+  SCRUB_SENSITIVITY /= 10; // slow down
+  bar.style.cursor='ew-resize';
+});
+document.addEventListener('mouseup', () => {
+  if(precision){
+    precision=false;
+    SCRUB_SENSITIVITY *= 10;
+    bar.style.cursor='default';
+  }
+});
+</script>
